@@ -84,6 +84,24 @@ class VendaSerializer(serializers.ModelSerializer):
         model = Venda
         fields = ['id', 'cliente', 'tipo_venda', 'data_venda', 'itens', 'pagamentos']
 
+    def validate(self, data):
+        itens_data = data.get('itensvenda_set', [])
+        agrupamento_de_produtos = {}
+
+        for item in itens_data:
+            produto = item['produto']
+            if produto.id in agrupamento_de_produtos:
+                agrupamento_de_produtos[produto.id] += item['qtd_produtos']
+            else:
+                agrupamento_de_produtos[produto.id] = item.copy()
+
+        for item in agrupamento_de_produtos.values():
+            produto = item['produto']
+            if item['qtd_produtos'] > produto.quantidade:   
+                raise serializers.ValidationError(f"Quantidade de produtos insuficiente em estoque para o produto {produto.nome}.")
+        data['itensvenda_set'] = list(agrupamento_de_produtos.values())
+        return data
+
     def create(self, validated_data):
         itens_data = validated_data.pop('itensvenda_set')
         pagamentos_data = validated_data.pop('formapagamento_set')
@@ -92,6 +110,13 @@ class VendaSerializer(serializers.ModelSerializer):
             venda = Venda.objects.create(**validated_data)
             total_venda = ItensVendaSerializer.total_vendido(itens_data, venda.tipo_venda)
             total_pago = FormaPagamentoSerializer.somar_pagamentos(pagamentos_data)
+
+            # Conferência do "À Prazo" feita uma única vez para a compra inteira
+            if venda.tipo_venda == "P":
+                if not venda.cliente:
+                    raise serializers.ValidationError("Venda a prazo não pode ser realizada sem um cliente.")
+                if venda.cliente.limite < total_venda:
+                    raise serializers.ValidationError("O cliente não possui limite suficiente para esta compra.")
 
             for item in itens_data:
                 produto = item['produto']
@@ -103,6 +128,8 @@ class VendaSerializer(serializers.ModelSerializer):
                 produto.quantidade -= item['qtd_produtos']
                 produto.save()
                 ItensVenda.objects.create(venda=venda, valor_Atual_Produto=ValorDoProduto, **item)
+                venda.cliente.limite -= total_venda
+                venda.cliente.save()
         
             if total_pago < total_venda:
                 raise serializers.ValidationError("O valor total pago é menor que o valor total da venda.")
