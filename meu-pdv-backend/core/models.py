@@ -2,9 +2,9 @@ from django.db import models
 
 
 class Endereco(models.Model):
-    cep = models.CharField(max_length=8)
-    bairro = models.CharField(max_length=25)
-    numero = models.IntegerField()
+    cep = models.CharField(max_length=8, null=True, blank=True)
+    bairro = models.CharField(max_length=25, null=True, blank=True)
+    numero = models.IntegerField(null=True, blank=True)
     cidade = models.CharField(max_length=25)
     estado = models.CharField(max_length=2)
     referencia = models.CharField(max_length=150)
@@ -15,9 +15,9 @@ class Endereco(models.Model):
 
 class Cliente(models.Model):
     nome = models.CharField(max_length=150)
-    cpf = models.CharField(max_length=11)
-    telefone = models.CharField(max_length=12)
-    limite = models.DecimalField(max_digits=8, decimal_places=2)
+    cpf = models.CharField(max_length=11, null=True, blank=True)
+    telefone = models.CharField(max_length=12, null=True, blank=True)
+    limite = models.DecimalField(max_digits=8, decimal_places=2, default=0.00)
     apelido = models.CharField(max_length=50, null=True, blank=True)
     endereco = models.ForeignKey('Endereco', on_delete=models.PROTECT, null=True, blank=True)
 
@@ -27,8 +27,8 @@ class Cliente(models.Model):
 
 class Produto(models.Model):
     nome = models.CharField(max_length=150)
-    codigo_barras = models.CharField(max_length=13)
-    custo = models.DecimalField(max_digits=8, decimal_places=2)
+    codigo_barras = models.CharField(max_length=13, null=True, blank=True)
+    custo = models.DecimalField(max_digits=8, decimal_places=2, default=0.00)
     quantidade = models.IntegerField()
     venda_a_vista = models.DecimalField(max_digits=8, decimal_places=2)
     venda_a_prazo = models.DecimalField(max_digits=8, decimal_places=2)

@@ -7,6 +7,16 @@ class ClienteSerializer(serializers.ModelSerializer):
     class Meta:
         model = Cliente
         fields = '__all__'
+        extra_kwargs = {
+            'endereco': {
+                'required': True,      # Obriga a enviar o campo no JSON
+                'allow_null': False,   # Não deixa mandar null
+                'error_messages': {
+                    'null': 'O endereço não pode ficar em branco.',
+                    'required': 'Você precisa informar o endereço.'
+                }
+            } 
+        }
 
 class ProdutoSerializer(serializers.ModelSerializer):
     class Meta:
@@ -18,22 +28,57 @@ class EnderecoSerializer(serializers.ModelSerializer):
         model = Endereco
         fields = '__all__'
 
-# 1. Declaramos os serializers filhos PRIMEIRO
 class ItensVendaSerializer(serializers.ModelSerializer):
     class Meta:
         model = ItensVenda
         fields = ['id', 'produto', 'valor_Atual_Produto', 'qtd_produtos']
         read_only_fields = ['valor_Atual_Produto']
 
+    def validate(self, data):
+        produto = data['produto']
+        qtd = data['qtd_produtos']
+
+        if qtd <= 0:
+            raise serializers.ValidationError("A quantidade deve ser maior que zero.")
+
+        if qtd > produto.quantidade:
+            raise serializers.ValidationError("Quantidade de produtos insuficiente em estoque.")
+
+        return data
+
+    @staticmethod
+    def total_vendido(itens_data, tipo_venda):
+        total_venda = Decimal('0.00')
+        for item in itens_data:
+            produto = item['produto']
+            preco = produto.venda_a_vista if tipo_venda == "V" else produto.venda_a_prazo
+            total_venda += preco * item['qtd_produtos']
+
+        if total_venda <= Decimal('0.00'):
+            raise serializers.ValidationError("O valor total da venda deve ser maior que zero.")
+        return total_venda
+
 class FormaPagamentoSerializer(serializers.ModelSerializer):
     class Meta:
         model = FormaPagamento
         fields = ['id', 'forma_pagamento', 'valor']
 
-# 2. Agora o VendaSerializer consegue enxergar os dois acima
+    def validate (self, data):
+        valor = data['valor']
+        if valor <= 0:
+            raise serializers.ValidationError ("O valor do pagamento não pode ser menor ou igual a 0")
+        return data
+
+    @staticmethod
+    def somar_pagamentos(pagamentos_data):
+        total_pago = sum(pagamento['valor'] for pagamento in pagamentos_data)
+        if total_pago <= Decimal('0.00'):
+            raise serializers.ValidationError("O valor total do pagamento deve ser maior que zero.")
+        return total_pago
+
 class VendaSerializer(serializers.ModelSerializer):
-    itens = ItensVendaSerializer(many=True, source='itensvenda_set')
-    pagamentos = FormaPagamentoSerializer(many=True, source='formapagamento_set')
+    itens = ItensVendaSerializer(many=True, allow_empty=False, source='itensvenda_set')
+    pagamentos = FormaPagamentoSerializer(many=True, allow_empty=False, source='formapagamento_set')
 
     class Meta:
         model = Venda
@@ -45,32 +90,26 @@ class VendaSerializer(serializers.ModelSerializer):
 
         with transaction.atomic():
             venda = Venda.objects.create(**validated_data)
-            total_venda = Decimal('0.00')
-            total_pago = Decimal('0.00')
+            total_venda = ItensVendaSerializer.total_vendido(itens_data, venda.tipo_venda)
+            total_pago = FormaPagamentoSerializer.somar_pagamentos(pagamentos_data)
 
-            for item in itens_data: 
+            for item in itens_data:
                 produto = item['produto']
-                if venda.tipo_venda == "V":   
+                if venda.tipo_venda == "V":
                     ValorDoProduto = produto.venda_a_vista
                 else:
                     ValorDoProduto = produto.venda_a_prazo
 
-                total_venda += ValorDoProduto * item['qtd_produtos']
-
-                if item['qtd_produtos'] > produto.quantidade:
-                    raise serializers.ValidationError("Quantidade de produtos insuficiente em estoque.")
-                else:
-                    produto.quantidade -= item['qtd_produtos']
-                    print("Quantidade de produtos pedidos está abaixo da quantidade em estoque, realizando baixa no estoque.")
-                    print(f"Quantidade de produtos atualizada: {produto.quantidade}")
-                    produto.save()
-                    ItensVenda.objects.create(venda=venda, valor_Atual_Produto = ValorDoProduto, **item)
-
-            for pagamento in pagamentos_data:
-                total_pago += pagamento['valor']
-                FormaPagamento.objects.create(venda=venda, **pagamento)
-                
+                produto.quantidade -= item['qtd_produtos']
+                produto.save()
+                ItensVenda.objects.create(venda=venda, valor_Atual_Produto=ValorDoProduto, **item)
+        
             if total_pago < total_venda:
                 raise serializers.ValidationError("O valor total pago é menor que o valor total da venda.")
-               
+            elif total_pago > total_venda:
+                raise serializers.ValidationError("O valor total pago é maior que o valor total da venda.")
+
+            for pagamento in pagamentos_data:
+                FormaPagamento.objects.create(venda=venda, **pagamento)
+
         return venda
