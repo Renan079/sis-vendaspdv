@@ -1,5 +1,9 @@
+from datetime import timedelta
+from django.utils import timezone
 from django.db import models
 
+def vencimento_padrao():
+    return timezone.now().date() + timedelta(days=30)
 
 class Endereco(models.Model):
     cep = models.CharField(max_length=8, null=True, blank=True)
@@ -76,3 +80,15 @@ class FormaPagamento(models.Model):
 
     def __str__(self):
         return f"Venda #{self.venda.id} - {self.get_forma_pagamento_display()}: R$ {self.valor}"
+
+class Promissoria(models.Model):
+    venda = models.ForeignKey('Venda', on_delete=models.PROTECT)
+    cliente = models.ForeignKey('Cliente', on_delete=models.PROTECT)
+    valor = models.DecimalField(max_digits=8, decimal_places=2) 
+    data_lancamento = models.DateField(auto_now_add=True)
+    data_vencimento = models.DateField(default=vencimento_padrao, blank=True)
+    data_pagamento = models.DateField(null=True, blank=True)
+    pago = models.BooleanField(default=False)
+
+    def __str__(self):
+        return f"{self.cliente.nome} (CPF: {self.cliente.cpf})"

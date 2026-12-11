@@ -1,7 +1,11 @@
 from rest_framework import viewsets
-from .models import Cliente, Produto, Venda, Endereco, ItensVenda, FormaPagamento
+import rest_framework.decorators as decorators
+import response as rest_framework_response
+from django.db import transaction
+from django.utils import timezone
+from .models import Cliente, Produto, Promissoria, Venda, Endereco, ItensVenda, FormaPagamento
 from .serializers import (
-    ClienteSerializer, ProdutoSerializer, VendaSerializer,
+    ClienteSerializer, ProdutoSerializer, PromissoriaSerializer, VendaSerializer,
     EnderecoSerializer, ItensVendaSerializer, FormaPagamentoSerializer
 )
 
@@ -28,3 +32,21 @@ class ItensVendaViewSet(viewsets.ModelViewSet):
 class FormaPagamentoViewSet(viewsets.ModelViewSet):
     queryset = FormaPagamento.objects.all()
     serializer_class = FormaPagamentoSerializer
+
+class PromissoriaViewSet(viewsets.ReadOnlyModelViewSet):
+    queryset = Promissoria.objects.all()
+    serializer_class = PromissoriaSerializer
+
+    @decorators.action(detail=True, methods=['post'])
+    def pagar(self, request, pk=None):
+        with transaction.atomic():
+            promissoria = self.get_object()
+            if promissoria.pago == True:
+                return rest_framework_response.Response({"detail": "Esta promissória já foi paga."}, status=400)
+            else:
+                promissoria.data_pagamento = timezone.now().date()  
+                promissoria.pago = True 
+                promissoria.cliente.limite += promissoria.valor
+                promissoria.cliente.save()
+                promissoria.save()
+                return rest_framework_response.Response({"detail": "Promissória paga com sucesso."}, status=200)

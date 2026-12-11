@@ -1,7 +1,7 @@
 from django.db import transaction
 from rest_framework import serializers
 from decimal import Decimal
-from .models import Cliente, Produto, Venda, Endereco, ItensVenda, FormaPagamento
+from .models import Cliente, Produto, Promissoria, Venda, Endereco, ItensVenda, FormaPagamento
 
 class ClienteSerializer(serializers.ModelSerializer):
     class Meta:
@@ -76,6 +76,24 @@ class FormaPagamentoSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("O valor total do pagamento deve ser maior que zero.")
         return total_pago
 
+    @staticmethod
+    def somar_promissorias(pagamentos_data):
+        total_promissorias = Decimal('0.00')
+        for promissoria in pagamentos_data:
+            if promissoria['forma_pagamento'] == 'PM':
+                total_promissorias += promissoria['valor']
+        return total_promissorias
+
+
+class PromissoriaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Promissoria
+        fields = '__all__'
+        read_only_fields = ['venda', 'cliente', 'valor', 'data_vencimento']
+
+
+
+
 class VendaSerializer(serializers.ModelSerializer):
     itens = ItensVendaSerializer(many=True, allow_empty=False, source='itensvenda_set')
     pagamentos = FormaPagamentoSerializer(many=True, allow_empty=False, source='formapagamento_set')
@@ -111,12 +129,12 @@ class VendaSerializer(serializers.ModelSerializer):
             total_venda = ItensVendaSerializer.total_vendido(itens_data, venda.tipo_venda)
             total_pago = FormaPagamentoSerializer.somar_pagamentos(pagamentos_data)
 
-            # Conferência do "À Prazo" feita uma única vez para a compra inteira
             if venda.tipo_venda == "P":
                 if not venda.cliente:
                     raise serializers.ValidationError("Venda a prazo não pode ser realizada sem um cliente.")
                 if venda.cliente.limite < total_venda:
                     raise serializers.ValidationError("O cliente não possui limite suficiente para esta compra.")
+                
 
             for item in itens_data:
                 produto = item['produto']
